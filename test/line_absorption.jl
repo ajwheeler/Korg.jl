@@ -7,7 +7,9 @@
         Δ *= 1e-8
         amplitude = 7.0
         for σ in [1e-7, 1e-8, 1e-9], γ in [3e-8, 3e-9, 3e-10]
-            ϕ = Korg.line_profile.(5e-5, σ, γ, amplitude, wls)
+            ϕ = zeros(1, length(wls))
+            Korg.add_voigt_profile!(ϕ, wls, 5e-5, [σ], [γ], [amplitude], 1, length(wls))
+            ϕ = vec(ϕ)
             # the profile isn't perfectly monotonic because the approximation has "seams" at v=5
             # this allows for slight nonmonotonicity
             @test all(diff(ϕ[1:Int(ceil(end / 2))]) .> -1e-3 * maximum(ϕ))

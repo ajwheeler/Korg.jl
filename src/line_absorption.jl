@@ -79,6 +79,7 @@ function line_absorption!(α, linelist, λs::Wavelengths, temps, nₑ, n_densiti
             levels_factor = Vector{eltype(α)}(undef, size(temps))
             ρ_crit = Vector{eltype(α)}(undef, size(temps))
             inverse_densities = Vector{eltype(α)}(undef, size(temps))
+            # scratch for add_voigt_profile!
             inv_σsqrt2 = Vector{eltype(α)}(undef, size(temps))
             a = Vector{eltype(α)}(undef, size(temps))
             scaling = Vector{eltype(α)}(undef, size(temps))
@@ -124,7 +125,8 @@ function line_absorption!(α, linelist, λs::Wavelengths, temps, nₑ, n_densiti
                     continue
                 end
 
-                _accumulate_line!(α_task, λs, line, σ, γ, amplitude, inv_σsqrt2, a, scaling, lb, ub)
+                add_voigt_profile!(α_task, λs, line.wl, σ, γ, amplitude, lb, ub,
+                                   inv_σsqrt2, a, scaling)
             end
             return α_task
         end
@@ -242,33 +244,39 @@ function sigma_line(λ::Real)
     (π * e^2 / mₑ / c) * (λ^2 / c)
 end
 
-function _accumulate_line!(α_task, λs, line, σ, γ, amplitude, inv_σsqrt2, a, scaling, lb, ub)
-    @inbounds for i in eachindex(σ)
-        s = 1 / (σ[i] * sqrt(2))
-        inv_σsqrt2[i] = s
-        a[i] = γ[i] * s
-        scaling[i] = s / sqrt(π) * amplitude[i]
+"""
+    add_voigt_profile!(α, λs, λ₀, σ, γ, amplitude, lb, ub)
+
+Add a voigt profile centered on `λ₀` to `α` (layers × wavelengths) at the wavelengths `λs[lb:ub]`
+(cm).  `σ` (the Doppler width, NOT √[2] σ, as the "Doppler width" is often defined), `γ` (the
+Lorentz HWHM), and `amplitude` (the wavelength-integrated absorption coefficient) are vectors with
+one element per layer (row of `α`).  The profile is added in units of cm^-1.
+"""
+function add_voigt_profile!(α, λs, λ₀, σ, γ, amplitude, lb, ub,
+                            inv_σsqrt2=_voigt_scratch(σ, γ, amplitude),
+                            a=_voigt_scratch(σ, γ, amplitude),
+                            scaling=_voigt_scratch(σ, γ, amplitude))
+    layers = axes(α, 1)
+    # the voigt constants are wavelength-independent.  (Not @inbounds: this bounds-checks the
+    # per-layer vectors, which the @inbounds loop below indexes the same way.)
+    for i in layers
+        inv_σsqrt2[i] = 1 / (σ[i] * sqrt(2))
+        a[i] = γ[i] * inv_σsqrt2[i]
+        scaling[i] = inv_σsqrt2[i] / sqrt(π) * amplitude[i]
     end
-    λ₀ = line.wl
-    @inbounds for j in lb:ub
-        x = abs(λs[j] - λ₀)
-        for i in eachindex(σ)
-            α_task[i, j] += @inline(voigt_hjerting(a[i], x * inv_σsqrt2[i])) * scaling[i]
+    α_window = view(α, :, lb:ub) # views are bounds-checked on creation
+    λ_window = view(λs, lb:ub)
+    @inbounds for j in eachindex(λ_window)
+        x = abs(λ_window[j] - λ₀)
+        for i in layers
+            α_window[i, j] += @inline(voigt_hjerting(a[i], x * inv_σsqrt2[i])) * scaling[i]
         end
     end
     return nothing
 end
-
-"""
-    line_profile(λ₀, σ, γ, amplitude, λ)
-
-A voigt profile centered on λ₀ with Doppler width σ (NOT √[2] σ, as the "Doppler width" is often
-defined) and Lorentz HWHM γ evaluated at `λ` (cm).  Returns values in units of cm^-1.
-"""
-function line_profile(λ₀::Real, σ::Real, γ::Real, amplitude::Real, λ::Real)
-    inv_σsqrt2 = 1 / (σ * sqrt(2))
-    scaling = inv_σsqrt2 / sqrt(π) * amplitude
-    voigt_hjerting(γ * inv_σsqrt2, abs(λ - λ₀) * inv_σsqrt2) * scaling
+# promote over all inputs, since e.g. amplitude may be a Dual when σ isn't
+function _voigt_scratch(σ, γ, amplitude)
+    Vector{float(promote_type(eltype(σ), eltype(γ), eltype(amplitude)))}(undef, length(σ))
 end
 
 @inline function harris_series(v) # assume v < 5

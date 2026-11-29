@@ -133,7 +133,8 @@ function hydrogen_line_absorption!(αs, λs::Wavelengths, T, nₑ, nH_I, nHe_I, 
 
             σ = doppler_width(λ₀, T, Hmass, ξ)
 
-            view(αs, lb:ub) .+= line_profile.(λ₀, σ, γ, amplitude, view(λs, lb:ub))
+            # normally, this runs on all layers, thus the one-element arrays
+            add_voigt_profile!(reshape(αs, 1, :), λs, λ₀, [σ], [γ], [amplitude], lb, ub)
         end
 
         # Stehle+ 1999 Stark-broadened profiles
