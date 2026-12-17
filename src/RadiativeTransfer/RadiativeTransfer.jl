@@ -110,7 +110,6 @@ function radiative_transfer(α, S, spatial_coord, μ_points, spherical;
     end
     # preallocate a single τ vector which gets reused many times
     τ_buffer = Vector{el_type}(undef, length(spatial_coord))
-    integrand_buffer = Vector{el_type}(undef, length(spatial_coord))
     log_τ_ref = log.(τ_ref)
 
     # inward rays (this twice as slow at the outward rays loop, which would be good to improve)
@@ -118,7 +117,7 @@ function radiative_transfer(α, S, spatial_coord, μ_points, spherical;
         path, dsdz = reverse.(rays[μ_ind])
         layer_inds = length(path):-1:1
         radiative_transfer_core(μ_ind, layer_inds, n_inward_rays, -path, dsdz,
-                                τ_buffer, integrand_buffer, -log_τ_ref, α, S, I,
+                                τ_buffer, -log_τ_ref, α, S, I,
                                 τ_ref, α_ref, τ_scheme, I_scheme)
     end
 
@@ -127,7 +126,7 @@ function radiative_transfer(α, S, spatial_coord, μ_points, spherical;
         path, dsdz = rays[μ_ind-n_inward_rays]
         layer_inds = 1:length(path)
         radiative_transfer_core(μ_ind, layer_inds, n_inward_rays, path, dsdz,
-                                τ_buffer, integrand_buffer, log_τ_ref, α, S, I,
+                                τ_buffer, log_τ_ref, α, S, I,
                                 τ_ref, α_ref, τ_scheme, I_scheme)
     end
 
@@ -145,8 +144,7 @@ n.b. this function has an additional I_scheme ("linear_flux_only_expint") that r
 will automatically switch to when appropriate.
 """
 function radiative_transfer_core(μ_ind, layer_inds, n_inward_rays, path, dsdz, τ_buffer,
-                                 integrand_buffer, log_τ_ref, α, S, I, τ_ref, α_ref,
-                                 τ_scheme, I_scheme)
+                                 log_τ_ref, α, S, I, τ_ref, α_ref, τ_scheme, I_scheme)
     if length(path) == 1 && ((I_scheme == "bezier") || (τ_scheme == "bezier"))
         # these schemes requires two layers minimum
         I[μ_ind, :, 1] .= 0.0
@@ -158,13 +156,15 @@ function radiative_transfer_core(μ_ind, layer_inds, n_inward_rays, path, dsdz, 
 
     # this is τref/αref * ds/dz
     integrand_factor = @. τ_ref[layer_inds] / α_ref[layer_inds] * dsdz
+    # hoisted: indexing allocates, and this doesn't depend on λ
+    log_τ_ref_sub = log_τ_ref[layer_inds]
 
     for λ_ind in 1:size(α, 2)
         # using more views below was not faster when I tested it
         # α is access in a cache-unfriendly way here. Fixing that might speex things up.
         if τ_scheme == "anchored"
             compute_tau_anchored!(τ, view(α, layer_inds, λ_ind), integrand_factor,
-                                  log_τ_ref[layer_inds], integrand_buffer)
+                                  log_τ_ref_sub)
         elseif τ_scheme == "bezier"
             compute_tau_bezier!(τ, path, view(α, layer_inds, λ_ind))
         else
@@ -241,14 +241,13 @@ function calculate_rays(μ_surface_grid, spatial_coord, spherical)
     end
 end
 
-function compute_tau_anchored!(τ, α, integrand_factor, log_τ_ref, integrand_buffer)
-    for k in eachindex(integrand_factor) #I can't figure out how to write this as a fast one-liner
-        integrand_buffer[k] = α[k] * integrand_factor[k]
-    end
+function compute_tau_anchored!(τ, α, integrand_factor, log_τ_ref)
     τ[1] = 0.0
-    for i in 2:length(log_τ_ref)
-        τ[i] = τ[i-1] +
-               0.5 * (integrand_buffer[i] + integrand_buffer[i-1]) * (log_τ_ref[i] - log_τ_ref[i-1])
+    prev = α[1] * integrand_factor[1]
+    @inbounds for i in 2:length(log_τ_ref)
+        cur = α[i] * integrand_factor[i]
+        τ[i] = τ[i-1] + 0.5 * (cur + prev) * (log_τ_ref[i] - log_τ_ref[i-1])
+        prev = cur
     end
 end
 
