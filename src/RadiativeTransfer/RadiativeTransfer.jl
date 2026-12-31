@@ -364,8 +364,8 @@ function fritsch_butland_C(x, y)
     d = @. (y[2:end] - y[1:end-1]) / h #d[k] is dₖ₊₀.₅ in paper
     yprime = @. (d[1:end-1] * d[2:end]) / (α * d[2:end] + (1 - α) * d[1:end-1])
 
-    C0 = @. y[2:end-1] + h[1:end-1] * yprime / 2
-    C1 = @. y[2:end-1] - h[2:end] * yprime / 2
+    C0 = @. y[2:end-1] - h[1:end-1] * yprime / 2
+    C1 = @. y[2:end-1] + h[2:end] * yprime / 2
 
     ([C0; C1[end]] .+ [C0[1]; C1]) ./ 2
 end
