@@ -76,7 +76,7 @@ end
         C_expected = expected_bezier_C(x, y)
         # Values evaluated independently from the formulas above.
         C_hardcoded = [1.0978546127141566, 1.3999039698911038, 2.130095488766539,
-                       4.3601254213579885]
+            4.3601254213579885]
         @test C_expected ≈ C_hardcoded
         @test C_code ≈ C_hardcoded
         @test C_code ≈ C_expected
@@ -116,7 +116,7 @@ end
         I_bez = zeros(length(τ_I))
         RT.compute_I_linear!(I_lin, τ_I, S_lin)
         RT.compute_I_bezier!(I_bez, τ_I, S_lin)
-        @test I_bez ≈ I_lin rtol=1e-12
+        @test I_bez≈I_lin rtol=1e-12
 
         # Quadratic S(τ) = τ² has a closed-form emergent intensity when I(τ_max) = 0:
         # ∫ τ² exp(-τ) dτ = -exp(-τ)(τ² + 2τ + 2).
